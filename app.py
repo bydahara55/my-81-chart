@@ -308,15 +308,15 @@ try:
     m3.metric("코어 패턴 코드", f"{pat_code}번", f"일봉: {row['캔들']}")
     m4.metric("주요 수치 대조", f"CMF {row['CMF']:.3f}", f"RSI {row['RSI']:.1f} / ADX {row['ADX']:.1f}")
 
-    st.markdown("#### 1️⃣ 변칙 · 속임수 최우선 판독 결과")
+    st.markdown("#### 1️⃣ 표준 패턴 판독")
+    st.markdown(f'<div class="report-box"><div class="section-title">📌 패턴 {pat_code}번 : {core_title}</div><div class="verify-text">• <b>적용 국면:</b> {regime}</div><div class="verify-text">• <b>내막 해석:</b> {inner_meaning}</div><div class="verify-text">• <b>검증 지표 핵심:</b> {verify_core}</div><div class="action-text">👉 실전 대응 전략: {std_action}</div></div>', unsafe_allow_html=True)
+
+    st.markdown("#### 2️⃣ 변칙 · 속임수 판독 결과")
     if anomaly_result:
         box_type, a_title, a_cond, a_why, a_act = anomaly_result
         st.markdown(f'<div class="anom-box-{box_type}"><div class="section-title">{a_title}</div><div class="verify-text">• <b>포착 조건:</b> {a_cond}</div><div class="verify-text">• <b>내막 해석:</b> {a_why}</div><div class="action-text">👉 즉시 실행 대응: {a_act}</div></div>', unsafe_allow_html=True)
     else:
-        st.success("✅ **변칙 신호 없음:** 표준 81종 마스터 테이블의 원천 해석과 검증 지표 방향이 일치합니다.")
-
-    st.markdown("#### 2️⃣ 제1부 81종 원천 마스터 테이블 판독")
-    st.markdown(f'<div class="report-box"><div class="section-title">📌 패턴 {pat_code}번 : {core_title}</div><div class="verify-text">• <b>적용 국면:</b> {regime}</div><div class="verify-text">• <b>내막 해석:</b> {inner_meaning}</div><div class="verify-text">• <b>검증 지표 핵심:</b> {verify_core}</div><div class="action-text">👉 실전 대응 전략: {std_action}</div></div>', unsafe_allow_html=True)
+        st.success("✅ **변칙 신호 없음:** 표준 패턴 판독의 원천 해석과 검증 지표 방향이 일치합니다.")
 
     with st.expander("🔍 내 MTS 차트 수치와 1:1 대조하기 (상세 수치표)", expanded=False):
         detail_df = pd.DataFrame({
