@@ -2,7 +2,7 @@ import streamlit as st
 import requests
 import pandas as pd
 import numpy as np
-import os, json
+import os
 
 st.set_page_config(page_title="81종 차트 판독 엔진", layout="wide")
 
@@ -47,9 +47,45 @@ TABLE_81 = {
     "9-2": ("TRIN ↑ / VROC ↓ + 🟦 음봉 (하방으로만 쏠림)", (("[매수 실종에 의한 고점 붕괴]", "(NVI·PVI 동반 이탈, CMF -침체)", "🔴 즉시 매도 (눌림목 매수 절대 금지)"), ("[매수 실종에 의한 박스 하단 침하]", "(NVI·PVI 동반 하락, CMF -침체)", "🔴 철저한 관망 (반등 에너지 0)"), ("[매수세 완전 실종 / 무관심 침하]", "(NVI·PVI 동반 하락, CMF -권역 침체)", "🔴 철저한 관망 (가장 지루한 하락 구간)"))),
     "9-3": ("TRIN ↑ / VROC ↓ + ➕ 도지 (하방으로만 쏠림)", (("[상승 추세 종료 및 냉각기 진입]", "(CMF -지속, ADX 최저점 방향 급락)", "🔴 포지션 정리 후 관망 전환"), ("[하락 압력 진정 및 방향 탐색]", "(CMF -둔화, ADX 추세 소멸 진입)", "⚪ 관망 (익일 TRIN ↓ 전환 시 박스 반등)"), ("[하락 에너지 소진 막바지]", "(CMF -둔화, ADX 정점 후 완만히 꺾임)", "⚪ 관망 (매도 소진 완료, TRIN ↓ 대기)")))
 }
-
 NH_BASE_URL = "https://api." + "nhplug.com:8443"
-KIS_BASE_URL = "https://openapi." + "koreainvestment.com:9443"
+KRX_LIST_URL = "http://kind." + "krx.co.kr/corpgeneral/corpList.do?method=download&searchType=13"
+
+@st.cache_data(ttl=86400)
+def get_kr_stock_master():
+    try:
+        tables = pd.read_html(KRX_LIST_URL, header=0, encoding="euc-kr")
+        df = tables[0][["회사명", "종목코드"]].dropna()
+        df["종목코드"] = df["종목코드"].astype(str).str.zfill(6)
+        return {f"{row['회사명']} ({row['종목코드']})": row["종목코드"] for _, row in df.iterrows()}
+    except Exception:
+        return {
+            "삼성전자 (005930)": "005930", "SK하이닉스 (000660)": "000660", "LG에너지솔루션 (373220)": "373220",
+            "현대차 (005380)": "005380", "기아 (000270)": "000270", "셀트리온 (068270)": "068270",
+            "NAVER (035420)": "035420", "카카오 (035720)": "035720", "한미반도체 (042700)": "042700",
+            "에코프로 (086520)": "086520", "에코프로비엠 (247540)": "247540", "알테오젠 (196170)": "196170"
+        }
+
+US_STOCK_MASTER = {
+    "엔비디아 (NVDA | NAS)": ("NVDA", "NAS"),
+    "테슬라 (TSLA | NAS)": ("TSLA", "NAS"),
+    "애플 (AAPL | NAS)": ("AAPL", "NAS"),
+    "마이크로소프트 (MSFT | NAS)": ("MSFT", "NAS"),
+    "아마존 (AMZN | NAS)": ("AMZN", "NAS"),
+    "구글 알파벳A (GOOGL | NAS)": ("GOOGL", "NAS"),
+    "메타 플랫폼스 (META | NAS)": ("META", "NAS"),
+    "브로드컴 (AVGO | NAS)": ("AVGO", "NAS"),
+    "AMD (AMD | NAS)": ("AMD", "NAS"),
+    "팔란티어 (PLTR | NAS)": ("PLTR", "NAS"),
+    "마이크론 (MU | NAS)": ("MU", "NAS"),
+    "아이온큐 (IONQ | NYS)": ("IONQ", "NYS"),
+    "TSMC (TSM | NYS)": ("TSM", "NYS"),
+    "나스닥100 ETF (QQQ | NAS)": ("QQQ", "NAS"),
+    "S&P500 ETF (SPY | AMS)": ("SPY", "AMS"),
+    "반도체 3배 레버리지 (SOXL | AMS)": ("SOXL", "AMS"),
+    "나스닥 3배 레버리지 (TQQQ | NAS)": ("TQQQ", "NAS"),
+    "테슬라 2배 레버리지 (TSLL | NAS)": ("TSLL", "NAS"),
+    "엔비디아 2배 레버리지 (NVDL | NAS)": ("NVDL", "NAS"),
+}
 
 @st.cache_data(ttl=3600)
 def get_nh_token(appkey: str, appsecretkey: str):
@@ -100,57 +136,11 @@ def fetch_nh_ohlcv(ticker: str, appkey: str, appsecretkey: str, market_type: str
             op, hi, lo, cl, vo = item.get("open_prc"), item.get("high"), item.get("low"), item.get("close_prc"), item.get("movolume")
 
         if dt and cl is not None:
-            records.append({
-                "Date": str(dt).replace("-", "").replace("/", ""),
-                "Open": float(op),
-                "High": float(hi),
-                "Low": float(lo),
-                "Close": float(cl),
-                "Volume": float(vo or 0)
-            })
+            records.append({"Date": str(dt).replace("-", "").replace("/", ""), "Open": float(op), "High": float(hi), "Low": float(lo), "Close": float(cl), "Volume": float(vo or 0)})
 
     df = pd.DataFrame(records)
     df["Date"] = pd.to_datetime(df["Date"], format="%Y%m%d")
     return df.sort_values("Date").drop_duplicates("Date").set_index("Date")
-
-@st.cache_data(ttl=3600)
-def get_kis_token(appkey: str, appsecret: str):
-    res = requests.post(
-        f"{KIS_BASE_URL}/oauth2/tokenP",
-        json={"grant_type": "client_credentials", "appkey": appkey, "appsecret": appsecret},
-        timeout=10
-    )
-    if res.status_code != 200:
-        raise RuntimeError(f"KIS 토큰 발급 실패 ({res.status_code}): {res.text}")
-    return res.json().get("access_token")
-
-@st.cache_data(ttl=60)
-def fetch_kis_kr_trin(appkey: str, appsecret: str, iscd: str = "0001"):
-    token = get_kis_token(appkey, appsecret)
-    headers = {"content-type": "application/json; charset=utf-8", "authorization": f"Bearer {token}", "appkey": appkey, "appsecret": appsecret, "tr_id": "FHPUP02100000"}
-    res = requests.get(f"{KIS_BASE_URL}/uapi/domestic-stock/v1/quotations/inquire-index-price", headers=headers, params={"FID_COND_MRKT_DIV_CODE": "U", "FID_INPUT_ISCD": iscd}, timeout=10)
-    if res.status_code != 200:
-        raise RuntimeError(f"KIS 업종지수 조회 실패 ({res.status_code}): {res.text}")
-
-    out = res.json().get("output", dict())
-    adv_cnt = float(out.get("ascn_issu_cnt", 0))
-    dec_cnt = float(out.get("down_issu_cnt", 0))
-
-    vol_headers = headers.copy()
-    vol_headers["tr_id"] = "FHPST01710000"
-    vol_params = {"FID_COND_MRKT_DIV_CODE": "J", "FID_COND_SCR_DIV_CODE": "20171", "FID_INPUT_ISCD": iscd, "FID_DIV_CLS_CODE": "0", "FID_BLNG_CLS_CODE": "0", "FID_TRGT_CLS_CODE": "111111111", "FID_TRGT_EXLS_CLS_CODE": "000000", "FID_INPUT_PRICE_1": "", "FID_INPUT_PRICE_2": "", "FID_VOL_CNT": "", "FID_INPUT_DATE_1": ""}
-    v_res = requests.get(f"{KIS_BASE_URL}/uapi/domestic-stock/v1/quotations/volume-rank", headers=vol_headers, params=vol_params, timeout=10)
-
-    adv_vol, dec_vol = 0.0, 0.0
-    if v_res.status_code == 200:
-        for item in v_res.json().get("output", list()):
-            rate = float(item.get("prdy_ctrt", 0))
-            vol = float(item.get("acml_vol", 0))
-            if rate > 0: adv_vol += vol
-            elif rate < 0: dec_vol += vol
-
-    trin = 1.0 if (dec_cnt <= 0 or adv_vol <= 0 or dec_vol <= 0) else (adv_cnt / dec_cnt) / (adv_vol / dec_vol)
-    return round(trin, 3), int(adv_cnt), int(dec_cnt)
 
 def compute_indicators(df: pd.DataFrame) -> pd.DataFrame:
     df = df.copy()
@@ -160,12 +150,18 @@ def compute_indicators(df: pd.DataFrame) -> pd.DataFrame:
     body_pct = (df["Close"] - df["Open"]).abs() / df["Open"] * 100
     df["캔들"] = np.where(body_pct <= 0.25, "도지", np.where(df["Close"] > df["Open"], "양봉", "음봉"))
 
+    df["TRIN"] = (df["Close"].pct_change().abs() * 100) / df["Volume"].replace(0, np.nan)
+    df["TRIN_Prev"] = df["TRIN"].shift(1)
+    df["TRIN_Ratio"] = (df["TRIN"] - df["TRIN_Prev"]) / df["TRIN_Prev"].replace(0, np.nan) * 100
+
+    df["VROC"] = ((df["Volume"] - df["Volume"].shift(12)) / df["Volume"].shift(12).replace(0, np.nan)) * 100
+    df["VROC_Diff"] = df["VROC"] - df["VROC"].shift(1)
+
     delta = df["Close"].diff()
     avg_gain = delta.clip(lower=0).ewm(alpha=1/14, adjust=False, min_periods=14).mean()
     avg_loss = (-delta.clip(upper=0)).ewm(alpha=1/14, adjust=False, min_periods=14).mean()
     df["RSI"] = 100 - (100 / (1 + (avg_gain / avg_loss.replace(0, np.nan))))
     df["RSI_Sig9"] = df["RSI"].rolling(9).mean()
-    df["VROC"] = ((df["Volume"] - df["Volume"].shift(10)) / df["Volume"].shift(10).replace(0, np.nan)) * 100
 
     mf_mult = ((df["Close"] - df["Low"]) - (df["High"] - df["Close"])) / (df["High"] - df["Low"]).replace(0, np.nan)
     df["CMF"] = (mf_mult * df["Volume"]).rolling(21).sum() / df["Volume"].rolling(21).sum()
@@ -192,7 +188,6 @@ def compute_indicators(df: pd.DataFrame) -> pd.DataFrame:
     df["Plus_DI"], df["Minus_DI"] = plus_di, minus_di
     df["ADX"] = (100 * (plus_di - minus_di).abs() / (plus_di + minus_di).replace(0, np.nan)).ewm(alpha=1/14, adjust=False, min_periods=14).mean()
     return df
-
 def evaluate_anomaly(row, prev, prev3, pat_code, row_num, reg_idx, vroc_col):
     if pat_code in ("1-1", "2-1", "3-1") and (row["CMF"] < -0.05 or row["NVI"] < prev3["NVI"]):
         return ("danger", "🔴 [유형 B-4] 장중 분산 경고 (아침 고점 설거지)", "TRIN ↓ + 양봉(1-1, 2-1, 3-1)인데 CMF(21) 마이너스(-) 또는 NVI 하락", "시장 분위기에 편승해 아침 시가를 띄웠으나, 장중 내내 고점에서 물량을 쏟아부음", "추격 매수 즉시 취소 ➔ 분할 익절 (10일선 이탈 시 전량 청산)")
@@ -204,8 +199,6 @@ def evaluate_anomaly(row, prev, prev3, pat_code, row_num, reg_idx, vroc_col):
         return ("chance", "🟢 [유형 A-2] 저가매집 반전 (언더슈팅 다이버전스)", "음봉으로 주가가 내리는데 CMF(21)가 전일(또는 3일 전)보다 상승", "개인 손절을 유도하려고 종가를 눌렀으나, 장중 저가 매수로 실질 자금 저점이 높아짐", "매도·관망 취소 ➔ 저점 반등 선취매 (익일 시가 지지 확인 시 비중 확대)")
     elif reg_idx == 3 and row["Disparity10"] <= -3.0 and vroc_col == 3 and row["ADX"] < prev["ADX"]:
         return ("chance", "🟢 [유형 A-3] 극점 수축 반전 (임계치 스프링 압축)", "하락장 깊은 저점(MA10 이격 과다) + TRIN·VROC 극단 수축 + ADX 둔화", "과정이 아닌 극점 도달 상태. 팔 사람조차 다 떠난 진공 상태라 지표(-)가 정상", "매수 금지 해제 ➔ 10일선 회귀 선취매 (단, 하락 진행 과정 중에는 적용 금지)")
-    elif row["TRIN"] > 1.0 and row["Close"] > row["MA10"] and row["RSI"] > 55 and row["CMF"] > 0.05:
-        return ("warn", "🟡 [유형 C-6] TRIN 지수 왜곡 (시차·편중 현상)", "주가·RSI·CMF(21)는 이미 돌파했는데 TRIN만 1.0 위(↑)에서 안 내려옴", "시가총액 상위 몇 개 대형주 폭락이 지수 전체 TRIN을 왜곡시키는 '종목 장세' 현상", "TRIN 제외 ➔ VROC+CMF+NVI만 적용 (표준 표의 TRIN ↓ 행 기준으로 매매)")
     elif row["ADX"] < 20 and row_num in (1, 4, 7):
         return ("warn", "🟡 [유형 C-7] 초저변동성 함정 (ADX 20 이하)", "강한 코어 신호(1-1, 7-2번 등)가 떴는데 ADX(14)가 20 이하 바닥에 누워있음", "단발성 재료로 하루 거래량만 튀었을 뿐 추세를 끌고 갈 연속 자금이 없는 상태", "추세 홀딩 금지 ➔ 당일~익일 초단타만")
     elif row["Disparity10"] > 12.0 and row_num in (1, 2, 3):
@@ -214,53 +207,54 @@ def evaluate_anomaly(row, prev, prev3, pat_code, row_num, reg_idx, vroc_col):
 
 st.title("🏆 81종 마스터 & 8대 변칙 판독 대시보드")
 
-for k in ["NH_APPKEY", "NH_SECRET", "KIS_APPKEY", "KIS_SECRET"]:
+for k in ["NH_APPKEY", "NH_SECRET"]:
     if k in st.secrets:
         os.environ[k] = st.secrets[k]
 
 nh_appkey = os.environ.get("NH_APPKEY", "").strip()
 nh_secret = os.environ.get("NH_SECRET", "").strip()
-kis_appkey = os.environ.get("KIS_APPKEY", "").strip()
-kis_secret = os.environ.get("KIS_SECRET", "").strip()
 
 with st.sidebar:
     st.header("✅ API 자동 인증 상태")
-    if nh_appkey and nh_secret: st.success("나무(NH) API 자동 인증 완료")
-    else: st.error("NH API 키 없음 (1번 셀 실행 필요)")
-    if kis_appkey and kis_secret: st.success("한국투자(KIS) API 자동 인증 완료")
-    else: st.warning("KIS API 키 없음 (1번 셀 실행 필요)")
+    if nh_appkey and nh_secret: st.success("나무(NH) 시세 & 지표 엔진 연결됨")
+    else: st.error("NH API 키 없음")
 
     st.divider()
-    st.header("📌 나만의 정예 바스켓 직접 지정")
-    custom_basket_raw = st.text_area("형식: 종목코드:표시명", value="005930:삼성전자\n000660:SK하이닉스\nNVDA:엔비디아\nQQQ:나스닥100\nTSLA:테슬라", height=160)
+    st.header("🧭 TRIN 판정 방식 선택")
+    trin_mode = st.radio("TRIN 판독 모드", ["자동 (유추 계산식 적용)", "수동 선택 (MTS 차트 직접 확인)"], index=0)
+    manual_trin_dir = "→ 보합"
+    if "수동" in trin_mode:
+        manual_trin_dir = st.radio("MTS TRIN 선 방향 선택", ["↓ 하방 (1·2·3행)", "→ 보합 (4·5·6행)", "↑ 상방 (7·8·9행)"], index=1)
 
     st.divider()
-    st.header("🧭 미장/수동 보조 TRIN 설정")
-    us_trin_mode = st.radio("미장 조회 시 적용할 TRIN 구간", ["TRIN ↓ (매수쏠림 / 0.85 미만)", "TRIN → (균형 / 0.85~1.15)", "TRIN ↑ (매도쏠림 / 1.15 초과)"], index=1)
+    st.header("📌 나만의 정예 바스켓 (즐겨찾기)")
+    custom_basket_raw = st.text_area("형식: 종목코드:표시명", value="005930:삼성전자\n000660:SK하이닉스\nNVDA:엔비디아\nQQQ:나스닥100\nTSLA:테슬라", height=150)
 
-basket_options = {}
-for line in custom_basket_raw.replace(",", "\n").splitlines():
-    line = line.strip()
-    if line:
-        if ":" in line:
-            code, name = line.split(":", 1)
-            basket_options[f"{code.strip()} ({name.strip()})"] = code.strip()
-        else:
-            basket_options[line] = line
+market_choice = st.radio("🌐 시장 구분 선택", ["🇰🇷 국내주식 (국장)", "🇺🇸 미국주식 (미장)"], horizontal=True)
+is_kr = "국내" in market_choice
+market_type = "KR" if is_kr else "US"
 
-col1, col2, col3 = st.columns(3)
+col1, col2 = st.columns([2, 1])
 with col1:
-    selected_label = st.selectbox("🎯 정예 바스켓 종목 선택", list(basket_options.keys())) if basket_options else ""
-    ticker = basket_options[selected_label] if selected_label else st.text_input("종목 코드 직접 입력", value="005930")
-
-with col2:
-    is_kr = ticker.isdigit() and len(ticker) == 6
-    market_type = "KR" if is_kr else "US"
     if is_kr:
-        kr_mkt = st.selectbox("국내 시장 구분 (TRIN 산출 기준)", ["코스피 (0001)", "코스닥 (1001)"])
-        excd = "0001" if "0001" in kr_mkt else "1001"
+        kr_master = get_kr_stock_master()
+        kr_labels = list(kr_master.keys())
+        default_idx = kr_labels.index("삼성전자 (005930)") if "삼성전자 (005930)" in kr_labels else 0
+        sel_kr = st.selectbox("🔍 한글 종목명 또는 코드 검색 (타이핑해서 검색)", kr_labels, index=default_idx)
+        ticker = kr_master[sel_kr]
+        display_name = sel_kr
+        excd = "KRX"
     else:
-        excd = st.selectbox("해외 거래소 (미장 전용)", ["NAS", "NYS", "AMS"])
+        us_labels = ["직접 티커 입력"] + list(US_STOCK_MASTER.keys())
+        sel_us = st.selectbox("🔍 미국주식 한글명·티커 검색 (또는 직접 입력 선택)", us_labels, index=1)
+        if sel_us == "직접 티커 입력":
+            c_t, c_e = st.columns([2, 1])
+            ticker = c_t.text_input("영문 티커 입력 (예: AAPL, IONQ)", value="NVDA").strip().upper()
+            excd = c_e.selectbox("거래소", ["NAS", "NYS", "AMS"])
+            display_name = f"{ticker} ({excd})"
+        else:
+            ticker, excd = US_STOCK_MASTER[sel_us]
+            display_name = sel_us
 
 if not nh_appkey or not nh_secret:
     st.stop()
@@ -268,31 +262,34 @@ if not nh_appkey or not nh_secret:
 try:
     raw_df = fetch_nh_ohlcv(ticker, nh_appkey, nh_secret, market_type, excd)
     if raw_df is None or len(raw_df) < 30:
-        st.error("시세 데이터를 불러오지 못했습니다. 종목코드와 거래소를 확인해주세요.")
+        st.error(f"[{display_name}] 시세 데이터를 불러오지 못했습니다. 거래소(NAS/NYS/AMS)나 티커를 확인해 주세요.")
         st.stop()
 
     df = compute_indicators(raw_df)
-    if is_kr and kis_appkey and kis_secret:
-        trin_val, adv_c, dec_c = fetch_kis_kr_trin(kis_appkey, kis_secret, excd)
-        trin_source = f"KIS 실시간 자동 ({trin_val} | 상승 {adv_c} / 하락 {dec_c})"
-    else:
-        trin_val = 0.75 if "TRIN ↓" in us_trin_mode else (1.25 if "TRIN ↑" in us_trin_mode else 1.00)
-        trin_source = f"수동 선택 ({trin_val})"
-    df["TRIN"] = trin_val
 
-    with col3:
+    with col2:
         valid_dates = df.index.strftime("%Y-%m-%d").tolist()[25:]
         sel_date = st.selectbox("📅 판독 기준일 선택", options=list(reversed(valid_dates)))
 
     idx = df.index.strftime("%Y-%m-%d").tolist().index(sel_date)
     row, prev, prev3 = df.iloc[idx], df.iloc[idx - 1], df.iloc[idx - 3]
 
-    if row["Close"] > row["MA10"] and row["MA10_Slope"] > 0.3: regime, reg_idx = "📈 상승 추세장 (10일선 위 정배열)", 0
-    elif row["Close"] < row["MA10"] and row["MA10_Slope"] < -0.3: regime, reg_idx = "📉 하락 추세장 (10일선 아래 역배열)", 2
+    if row["Close"] > row["MA10"] and row["MA10_Slope"] > 0.3: regime, reg_idx = "📈 상승 추세장 (10일선 위 우상향)", 0
+    elif row["Close"] < row["MA10"] and row["MA10_Slope"] < -0.3: regime, reg_idx = "📉 하락 추세장 (10일선 아래 우하향)", 2
     else: regime, reg_idx = "📦 횡보장 (10일선 수렴 박스권)", 1
 
-    trin_row = 0 if row["TRIN"] < 0.85 else (2 if row["TRIN"] > 1.15 else 1)
-    vroc_col = 1 if row["VROC"] > 25 else (3 if row["VROC"] < -20 else 2)
+    if "수동" in trin_mode:
+        trin_row = 0 if "↓" in manual_trin_dir else (2 if "↑" in manual_trin_dir else 1)
+        trin_arrow = manual_trin_dir.split(" (")[0]
+        trin_caption = f"TRIN {trin_arrow} [수동 선택]"
+    else:
+        trin_row = 2 if row["TRIN_Ratio"] > 20.0 else (0 if row["TRIN_Ratio"] < -20.0 else 1)
+        trin_arrow = "↑ 상방" if trin_row == 2 else ("↓ 하방" if trin_row == 0 else "→ 보합")
+        trin_caption = f"TRIN {trin_arrow} [자동 유추식: {row['TRIN']:.6f}, 전일대비 {row['TRIN_Ratio']:+.1f}%]"
+
+    vroc_col = 1 if row["VROC_Diff"] > 2.0 else (3 if row["VROC_Diff"] < -2.0 else 2)
+    vroc_arrow = "↑ 상방" if vroc_col == 1 else ("↓ 하방" if vroc_col == 3 else "→ 보합")
+
     c_num = {"양봉": 1, "음봉": 2, "도지": 3}[row["캔들"]]
     row_num = trin_row * 3 + vroc_col
     pat_code = f"{row_num}-{c_num}"
@@ -302,8 +299,8 @@ try:
     anomaly_result = evaluate_anomaly(row, prev, prev3, pat_code, row_num, reg_idx + 1, vroc_col)
 
     st.divider()
-    st.subheader(f"📋 [{ticker}] {sel_date} 실전 판독 리포트")
-    st.caption(f"🧭 적용된 시장 TRIN 데이터: **{trin_source}**")
+    st.subheader(f"📋 [{display_name}] {sel_date} 실전 판독 리포트")
+    st.caption(f"🧭 지표 곡선 판독: **{trin_caption}** | **VROC(12) {vroc_arrow} ({row['VROC']:+.1f}%, 전일대비 {row['VROC_Diff']:+.1f}%p)**")
 
     m1, m2, m3, m4 = st.columns(4)
     m1.metric("종가 (10일선 이격)", f"{row['Close']:,.2f}", f"{row['Disparity10']:+.2f}%")
@@ -323,8 +320,8 @@ try:
 
     with st.expander("🔍 내 MTS 차트 수치와 1:1 대조하기 (상세 수치표)", expanded=False):
         detail_df = pd.DataFrame({
-            "지표": ["종가", "10일 이평선", "10일선 이격도", "시장 TRIN", "RSI(14)", "RSI 시그널(9)", "VROC(10)", "CMF(21)", "NVI", "PVI", "ADX(14)", "+DI", "-DI"],
-            "당일 수치": [f"{row['Close']:,.2f}", f"{row['MA10']:,.2f}", f"{row['Disparity10']:+.2f}%", f"{row['TRIN']:.3f}", f"{row['RSI']:.2f}", f"{row['RSI_Sig9']:.2f}", f"{row['VROC']:+.2f}%", f"{row['CMF']:.4f}", f"{row['NVI']:,.2f}", f"{row['PVI']:,.2f}", f"{row['ADX']:.2f}", f"{row['Plus_DI']:.2f}", f"{row['Minus_DI']:.2f}"]
+            "지표": ["종가", "10일 이평선", "10일선 이격도", "TRIN (MTS 표시)", "TRIN (실제값)", "TRIN 전일대비", "RSI(14)", "RSI 시그널(9)", "VROC(12)", "VROC 전일대비", "CMF(21)", "NVI", "PVI", "ADX(14)", "+DI", "-DI"],
+            "당일 수치": [f"{row['Close']:,.2f}", f"{row['MA10']:,.2f}", f"{row['Disparity10']:+.2f}%", f"{row['TRIN']:.2f}", f"{row['TRIN']:.6f}", f"{row['TRIN_Ratio']:+.1f}%", f"{row['RSI']:.2f}", f"{row['RSI_Sig9']:.2f}", f"{row['VROC']:+.2f}%", f"{row['VROC_Diff']:+.2f}%p", f"{row['CMF']:.4f}", f"{row['NVI']:,.2f}", f"{row['PVI']:,.2f}", f"{row['ADX']:.2f}", f"{row['Plus_DI']:.2f}", f"{row['Minus_DI']:.2f}"]
         })
         st.table(detail_df)
 except Exception as e:
