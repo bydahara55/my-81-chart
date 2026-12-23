@@ -48,44 +48,71 @@ TABLE_81 = {
     "9-3": ("TRIN ↑ / VROC ↓ + ➕ 도지 (하방으로만 쏠림)", (("[상승 추세 종료 및 냉각기 진입]", "(CMF -지속, ADX 최저점 방향 급락)", "🔴 포지션 정리 후 관망 전환"), ("[하락 압력 진정 및 방향 탐색]", "(CMF -둔화, ADX 추세 소멸 진입)", "⚪ 관망 (익일 TRIN ↓ 전환 시 박스 반등)"), ("[하락 에너지 소진 막바지]", "(CMF -둔화, ADX 정점 후 완만히 꺾임)", "⚪ 관망 (매도 소진 완료, TRIN ↓ 대기)")))
 }
 NH_BASE_URL = "https://api." + "nhplug.com:8443"
-KRX_LIST_URL = "http://kind." + "krx.co.kr/corpgeneral/corpList.do?method=download&searchType=13"
 
 @st.cache_data(ttl=86400)
 def get_kr_stock_master():
-    try:
-        tables = pd.read_html(KRX_LIST_URL, header=0, encoding="euc-kr")
-        df = tables[0][["회사명", "종목코드"]].dropna()
-        df["종목코드"] = df["종목코드"].astype(str).str.zfill(6)
-        return {f"{row['회사명']} ({row['종목코드']})": row["종목코드"] for _, row in df.iterrows()}
-    except Exception:
-        return {
-            "삼성전자 (005930)": "005930", "SK하이닉스 (000660)": "000660", "LG에너지솔루션 (373220)": "373220",
-            "현대차 (005380)": "005380", "기아 (000270)": "000270", "셀트리온 (068270)": "068270",
-            "NAVER (035420)": "035420", "카카오 (035720)": "035720", "한미반도체 (042700)": "042700",
-            "에코프로 (086520)": "086520", "에코프로비엠 (247540)": "247540", "알테오젠 (196170)": "196170"
-        }
+    master = {}
+    headers = {"User-Agent": "Mozilla/5.0"}
+    base_naver = "https://m.stock." + "naver" + ".com/api/stocks/marketValue/"
+    for sosok, m_name in [(0, "코스피"), (1, "코스닥")]:
+        m_code = "KOSPI" if sosok == 0 else "KOSDAQ"
+        for page in range(1, 45):
+            url = f"{base_naver}{m_code}?page={page}&pageSize=60"
+            try:
+                res = requests.get(url, headers=headers, timeout=5)
+                if res.status_code != 200:
+                    break
+                stocks = res.json().get("stocks", [])
+                if not stocks:
+                    break
+                for s in stocks:
+                    code = str(s.get("itemCode", "")).strip()
+                    name = str(s.get("stockName", "")).strip()
+                    if code and name and len(code) == 6 and code.isdigit():
+                        master[f"{name} ({code} | {m_name})"] = code
+            except Exception:
+                break
+    if not master:
+        master = {"삼성전자 (005930 | 코스피)": "005930", "SK하이닉스 (000660 | 코스피)": "000660"}
+    return master
 
-US_STOCK_MASTER = {
-    "엔비디아 (NVDA | NAS)": ("NVDA", "NAS"),
-    "테슬라 (TSLA | NAS)": ("TSLA", "NAS"),
-    "애플 (AAPL | NAS)": ("AAPL", "NAS"),
-    "마이크로소프트 (MSFT | NAS)": ("MSFT", "NAS"),
-    "아마존 (AMZN | NAS)": ("AMZN", "NAS"),
-    "구글 알파벳A (GOOGL | NAS)": ("GOOGL", "NAS"),
-    "메타 플랫폼스 (META | NAS)": ("META", "NAS"),
-    "브로드컴 (AVGO | NAS)": ("AVGO", "NAS"),
-    "AMD (AMD | NAS)": ("AMD", "NAS"),
-    "팔란티어 (PLTR | NAS)": ("PLTR", "NAS"),
-    "마이크론 (MU | NAS)": ("MU", "NAS"),
-    "아이온큐 (IONQ | NYS)": ("IONQ", "NYS"),
-    "TSMC (TSM | NYS)": ("TSM", "NYS"),
-    "나스닥100 ETF (QQQ | NAS)": ("QQQ", "NAS"),
-    "S&P500 ETF (SPY | AMS)": ("SPY", "AMS"),
-    "반도체 3배 레버리지 (SOXL | AMS)": ("SOXL", "AMS"),
-    "나스닥 3배 레버리지 (TQQQ | NAS)": ("TQQQ", "NAS"),
-    "테슬라 2배 레버리지 (TSLL | NAS)": ("TSLL", "NAS"),
-    "엔비디아 2배 레버리지 (NVDL | NAS)": ("NVDL", "NAS"),
-}
+@st.cache_data(ttl=86400)
+def get_us_stock_master():
+    kr_alias = {
+        "NVDA": "엔비디아", "TSLA": "테슬라", "AAPL": "애플", "MSFT": "마이크로소프트",
+        "AMZN": "아마존", "GOOGL": "구글 알파벳A", "GOOG": "구글 알파벳C", "META": "메타",
+        "AVGO": "브로드컴", "AMD": "AMD", "PLTR": "팔란티어", "MU": "마이크론",
+        "IONQ": "아이온큐", "TSM": "TSMC", "INTC": "인텔", "QCOM": "퀄컴",
+        "NFLX": "넷플릭스", "ARM": "ARM", "SMCI": "슈퍼마이크로", "COIN": "코인베이스",
+        "MSTR": "마이크로스트래티지", "RKLB": "로켓랩", "OKLO": "오클로", "SMR": "뉴스케일파워"
+    }
+    etf_list = {
+        "나스닥100 ETF (QQQ | NAS)": ("QQQ", "NAS"),
+        "S&P500 ETF (SPY | AMS)": ("SPY", "AMS"),
+        "반도체 3배 레버리지 (SOXL | AMS)": ("SOXL", "AMS"),
+        "나스닥 3배 레버리지 (TQQQ | NAS)": ("TQQQ", "NAS"),
+        "테슬라 2배 레버리지 (TSLL | NAS)": ("TSLL", "NAS"),
+        "엔비디아 2배 레버리지 (NVDL | NAS)": ("NVDL", "NAS"),
+    }
+    master = dict(etf_list)
+    try:
+        sec_url = "https://www." + "sec" + ".gov/files/company_tickers_exchange.json"
+        res = requests.get(sec_url, headers={"User-Agent": "PersonalStockDashboard contact@example.com"}, timeout=10)
+        if res.status_code == 200:
+            data = res.json().get("data", [])
+            ex_map = {"Nasdaq": "NAS", "NYSE": "NYS", "NYSE American": "AMS", "CBOE": "AMS"}
+            for row in data:
+                ticker = str(row[2]).strip().upper()
+                title = str(row[1]).strip()
+                ex_raw = str(row[3]).strip()
+                excd = ex_map.get(ex_raw, "NAS")
+                ko = f"{kr_alias[ticker]} - " if ticker in kr_alias else ""
+                label = f"{ko}{title} ({ticker} | {excd})"
+                master[label] = (ticker, excd)
+    except Exception:
+        for t, ko in kr_alias.items():
+            master[f"{ko} ({t} | NAS)"] = (t, "NAS")
+    return master
 
 @st.cache_data(ttl=3600)
 def get_nh_token(appkey: str, appsecretkey: str):
@@ -214,23 +241,7 @@ for k in ["NH_APPKEY", "NH_SECRET"]:
 nh_appkey = os.environ.get("NH_APPKEY", "").strip()
 nh_secret = os.environ.get("NH_SECRET", "").strip()
 
-with st.sidebar:
-    st.header("✅ API 자동 인증 상태")
-    if nh_appkey and nh_secret: st.success("나무(NH) 시세 & 지표 엔진 연결됨")
-    else: st.error("NH API 키 없음")
-
-    st.divider()
-    st.header("🧭 TRIN 판정 방식 선택")
-    trin_mode = st.radio("TRIN 판독 모드", ["자동 (유추 계산식 적용)", "수동 선택 (MTS 차트 직접 확인)"], index=0)
-    manual_trin_dir = "→ 보합"
-    if "수동" in trin_mode:
-        manual_trin_dir = st.radio("MTS TRIN 선 방향 선택", ["↓ 하방 (1·2·3행)", "→ 보합 (4·5·6행)", "↑ 상방 (7·8·9행)"], index=1)
-
-    st.divider()
-    st.header("📌 나만의 정예 바스켓 (즐겨찾기)")
-    custom_basket_raw = st.text_area("형식: 종목코드:표시명", value="005930:삼성전자\n000660:SK하이닉스\nNVDA:엔비디아\nQQQ:나스닥100\nTSLA:테슬라", height=150)
-
-market_choice = st.radio("🌐 시장 구분 선택", ["🇰🇷 국내주식 (국장)", "🇺🇸 미국주식 (미장)"], horizontal=True)
+market_choice = st.radio("🌐 시장 구분 선택", ["🇰🇷 국내주식 (코스피·코스닥)", "🇺🇸 미국주식 (나스닥·뉴욕·ETF)"], horizontal=True)
 is_kr = "국내" in market_choice
 market_type = "KR" if is_kr else "US"
 
@@ -239,30 +250,27 @@ with col1:
     if is_kr:
         kr_master = get_kr_stock_master()
         kr_labels = list(kr_master.keys())
-        default_idx = kr_labels.index("삼성전자 (005930)") if "삼성전자 (005930)" in kr_labels else 0
-        sel_kr = st.selectbox("🔍 한글 종목명 또는 코드 검색 (타이핑해서 검색)", kr_labels, index=default_idx)
+        default_idx = next((i for i, k in enumerate(kr_labels) if "005930" in k), 0)
+        sel_kr = st.selectbox(f"🔍 국내 전종목 검색 ({len(kr_labels):,}개 상장종목 — 한글명/코드 타이핑)", kr_labels, index=default_idx)
         ticker = kr_master[sel_kr]
         display_name = sel_kr
         excd = "KRX"
     else:
-        us_labels = ["직접 티커 입력"] + list(US_STOCK_MASTER.keys())
-        sel_us = st.selectbox("🔍 미국주식 한글명·티커 검색 (또는 직접 입력 선택)", us_labels, index=1)
-        if sel_us == "직접 티커 입력":
-            c_t, c_e = st.columns([2, 1])
-            ticker = c_t.text_input("영문 티커 입력 (예: AAPL, IONQ)", value="NVDA").strip().upper()
-            excd = c_e.selectbox("거래소", ["NAS", "NYS", "AMS"])
-            display_name = f"{ticker} ({excd})"
-        else:
-            ticker, excd = US_STOCK_MASTER[sel_us]
-            display_name = sel_us
+        us_master = get_us_stock_master()
+        us_labels = list(us_master.keys())
+        default_idx = next((i for i, k in enumerate(us_labels) if "(NVDA" in k), 0)
+        sel_us = st.selectbox(f"🔍 미국 전종목 검색 ({len(us_labels):,}개 종목 — 한글명/영문명/티커 타이핑)", us_labels, index=default_idx)
+        ticker, excd = us_master[sel_us]
+        display_name = sel_us
 
 if not nh_appkey or not nh_secret:
+    st.error("NH API 키가 설정되지 않았습니다.")
     st.stop()
 
 try:
     raw_df = fetch_nh_ohlcv(ticker, nh_appkey, nh_secret, market_type, excd)
     if raw_df is None or len(raw_df) < 30:
-        st.error(f"[{display_name}] 시세 데이터를 불러오지 못했습니다. 거래소(NAS/NYS/AMS)나 티커를 확인해 주세요.")
+        st.error(f"[{display_name}] 시세 데이터를 불러오지 못했습니다. 종목이나 거래소를 확인해 주세요.")
         st.stop()
 
     df = compute_indicators(raw_df)
@@ -270,6 +278,15 @@ try:
     with col2:
         valid_dates = df.index.strftime("%Y-%m-%d").tolist()[25:]
         sel_date = st.selectbox("📅 판독 기준일 선택", options=list(reversed(valid_dates)))
+
+    t_col1, t_col2 = st.columns([1, 2])
+    with t_col1:
+        trin_mode = st.radio("🧭 TRIN 판정 방식", ["자동 (유추 계산식)", "수동 선택 (MTS 확인)"], horizontal=True)
+    with t_col2:
+        if "수동" in trin_mode:
+            manual_trin_dir = st.radio("MTS TRIN 선 방향 직접 선택", ["↓ 하방 (1·2·3행)", "→ 보합 (4·5·6행)", "↑ 상방 (7·8·9행)"], index=1, horizontal=True)
+        else:
+            manual_trin_dir = "→ 보합"
 
     idx = df.index.strftime("%Y-%m-%d").tolist().index(sel_date)
     row, prev, prev3 = df.iloc[idx], df.iloc[idx - 1], df.iloc[idx - 3]
