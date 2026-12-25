@@ -22,10 +22,10 @@ def calc_indicators_v8(df):
     # 2. VROC (14)
     df['VROC'] = ((vol - vol.shift(14)) / vol.shift(14)) * 100
 
-    # 3. CMF (20)
+    # 3. CMF (21)
     mfm = ((close - low) - (high - close)) / (high - low).replace(0, np.nan)
     mfv = mfm.fillna(0) * vol
-    df['CMF'] = mfv.rolling(20).sum() / vol.rolling(20).sum()
+    df['CMF'] = mfv.rolling(21).sum() / vol.rolling(21).sum()
 
     # 4. NVI
     nvi = [1000.0]
